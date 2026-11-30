@@ -300,9 +300,13 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 	if max <= 0 {
 		max = agentMaxIterations(r.cfg)
 	}
+	model, err := piModelConfig(oa, r.reasoning, r.conversationID)
+	if err != nil {
+		return nil, err
+	}
 	runID := uuid.NewString()
 	req := agentruntime.Request{RunID: runID, ConversationID: r.conversationID, SystemPrompt: r.systemPrompt, Message: message, History: history,
-		Model: piModelConfig(oa, r.reasoning, r.conversationID),
+		Model: model,
 		Tools: tools, SessionDir: filepath.Join(root, agentruntime.ConversationStorageKey(r.conversationID), key), MaxTurns: max}
 	if !r.child {
 		req.Images, _ = ctx.Value(chatImagesKey{}).([]agentruntime.Image)
@@ -339,7 +343,10 @@ func (r *piRun) run(ctx context.Context, message string) (*RunResult, error) {
 		if ch.Model == oa.Model && ch.BaseURL == oa.BaseURL && ch.Provider == oa.Provider {
 			continue
 		}
-		fallback := piModelConfig(ch, r.reasoning, r.conversationID)
+		fallback, err := piModelConfig(ch, r.reasoning, r.conversationID)
+		if err != nil {
+			return nil, err
+		}
 		req.FallbackModels = append(req.FallbackModels, fallback)
 		if cap := r.cfg.MultiAgent.Runtime.ModelFailoverMaxRetries; cap > 0 && len(req.FallbackModels) >= cap {
 			break

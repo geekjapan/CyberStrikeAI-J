@@ -1322,24 +1322,27 @@ func (h *ConfigHandler) UpdateConfig(c *gin.Context) {
 
 // TestOpenAIRequest request for testing the OpenAI connection
 type TestOpenAIRequest struct {
-	CredentialScope     string            `json:"credential_scope,omitempty"`
-	ChannelID           string            `json:"channel_id,omitempty"`
-	Provider            string            `json:"provider"`
-	BaseURL             string            `json:"base_url"`
-	APIKey              string            `json:"api_key"`
-	Model               string            `json:"model"`
-	Headers             map[string]string `json:"headers,omitempty"`
-	MaxTotalTokens      int               `json:"max_total_tokens,omitempty"`
-	MaxCompletionTokens int               `json:"max_completion_tokens,omitempty"`
-	ContextProfile      string            `json:"context_profile,omitempty"`
-	TestImage           bool              `json:"test_image,omitempty"`
+	CredentialScope       string            `json:"credential_scope,omitempty"`
+	ChannelID             string            `json:"channel_id,omitempty"`
+	Provider              string            `json:"provider"`
+	BaseURL               string            `json:"base_url"`
+	APIKey                string            `json:"api_key"`
+	Model                 string            `json:"model"`
+	VertexProject         string            `json:"vertex_project,omitempty"`
+	VertexLocation        string            `json:"vertex_location,omitempty"`
+	VertexCredentialsFile string            `json:"vertex_credentials_file,omitempty"`
+	Headers               map[string]string `json:"headers,omitempty"`
+	MaxTotalTokens        int               `json:"max_total_tokens,omitempty"`
+	MaxCompletionTokens   int               `json:"max_completion_tokens,omitempty"`
+	ContextProfile        string            `json:"context_profile,omitempty"`
+	TestImage             bool              `json:"test_image,omitempty"`
 }
 
 // DetectContextRequest probes model metadata without issuing a completion.
 type DetectContextRequest = TestOpenAIRequest
 
 func probeModelContext(ctx context.Context, provider, baseURL, apiKey, model string, headers map[string]string) modelmeta.ContextInfo {
-	if llm.IsClaudeProvider(provider) {
+	if llm.IsClaudeProvider(provider) || llm.IsVertexProvider(provider) {
 		return modelmeta.ContextInfo{}
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -1481,7 +1484,7 @@ func (h *ConfigHandler) testOpenAI(c *gin.Context, req TestOpenAIRequest) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": headerErr.Error()})
 		return
 	}
-	if strings.TrimSpace(req.APIKey) == "" {
+	if !llm.IsVertexProvider(req.Provider) && strings.TrimSpace(req.APIKey) == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "API Key is required"})
 		return
 	}
@@ -1494,14 +1497,21 @@ func (h *ConfigHandler) testOpenAI(c *gin.Context, req TestOpenAIRequest) {
 		return
 	}
 
-	baseURL := strings.TrimSuffix(strings.TrimSpace(req.BaseURL), "/")
-	if baseURL == "" {
-		if strings.EqualFold(strings.TrimSpace(req.Provider), "claude") {
-			baseURL = "https://api.anthropic.com"
-		} else {
-			baseURL = "https://api.openai.com/v1"
-		}
+	tmpCfg := &config.OpenAIConfig{
+		Provider:              req.Provider,
+		BaseURL:               req.BaseURL,
+		APIKey:                strings.TrimSpace(req.APIKey),
+		Model:                 req.Model,
+		VertexProject:         strings.TrimSpace(req.VertexProject),
+		VertexLocation:        strings.TrimSpace(req.VertexLocation),
+		VertexCredentialsFile: strings.TrimSpace(req.VertexCredentialsFile),
+		Headers:               resolvedHeaders,
 	}
+	defaultBase := "https://api.openai.com/v1"
+	if llm.IsClaudeProvider(req.Provider) {
+		defaultBase = "https://api.anthropic.com"
+	}
+	baseURL := tmpCfg.EffectiveBaseURL(defaultBase)
 
 	// Identify local servers before the completion so the first connection
 	// test already uses the output-limit field supported by that backend.
@@ -1518,13 +1528,6 @@ func (h *ConfigHandler) testOpenAI(c *gin.Context, req TestOpenAIRequest) {
 	}
 
 	// The OpenAI-compatible channel uses the internal client; the Claude channel below uses the Agent agenticclaude directly.
-	tmpCfg := &config.OpenAIConfig{
-		Provider: req.Provider,
-		BaseURL:  baseURL,
-		APIKey:   strings.TrimSpace(req.APIKey),
-		Model:    req.Model,
-		Headers:  resolvedHeaders,
-	}
 	client := openai.NewClient(tmpCfg, nil, h.logger)
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
@@ -1682,11 +1685,11 @@ func (h *ConfigHandler) ListModels(c *gin.Context) {
 	if provider == "" {
 		provider = "openai"
 	}
-	if strings.EqualFold(provider, "claude") {
+	if llm.IsClaudeProvider(provider) || llm.IsVertexProvider(provider) {
 		c.JSON(http.StatusOK, gin.H{
 			"success":   false,
 			"supported": false,
-			"error":     "Claude (Anthropic Messages API) does not support fetching the model list automatically, please enter it manually",
+			"error":     "This provider does not support fetching the model list automatically, please enter it manually",
 		})
 		return
 	}
@@ -2360,6 +2363,21 @@ func updateOpenAIConfig(doc *yaml.Node, cfg config.OpenAIConfig) {
 	setStringInMap(openaiNode, "api_key", cfg.APIKey)
 	setStringInMap(openaiNode, "base_url", cfg.BaseURL)
 	setStringInMap(openaiNode, "model", cfg.Model)
+	if strings.TrimSpace(cfg.VertexProject) != "" {
+		setStringInMap(openaiNode, "vertex_project", cfg.VertexProject)
+	} else {
+		removeKeyFromMap(openaiNode, "vertex_project")
+	}
+	if strings.TrimSpace(cfg.VertexLocation) != "" {
+		setStringInMap(openaiNode, "vertex_location", cfg.VertexLocation)
+	} else {
+		removeKeyFromMap(openaiNode, "vertex_location")
+	}
+	if strings.TrimSpace(cfg.VertexCredentialsFile) != "" {
+		setStringInMap(openaiNode, "vertex_credentials_file", cfg.VertexCredentialsFile)
+	} else {
+		removeKeyFromMap(openaiNode, "vertex_credentials_file")
+	}
 	if cfg.ImageInput != "" {
 		setStringInMap(openaiNode, "image_input", cfg.ImageInput)
 	} else {
@@ -2432,6 +2450,15 @@ func updateAIConfig(doc *yaml.Node, cfg config.AIConfig) error {
 		setStringInMap(channelNode, "api_key", ch.APIKey)
 		setStringInMap(channelNode, "base_url", ch.BaseURL)
 		setStringInMap(channelNode, "model", ch.Model)
+		if strings.TrimSpace(ch.VertexProject) != "" {
+			setStringInMap(channelNode, "vertex_project", ch.VertexProject)
+		}
+		if strings.TrimSpace(ch.VertexLocation) != "" {
+			setStringInMap(channelNode, "vertex_location", ch.VertexLocation)
+		}
+		if strings.TrimSpace(ch.VertexCredentialsFile) != "" {
+			setStringInMap(channelNode, "vertex_credentials_file", ch.VertexCredentialsFile)
+		}
 		if ch.ImageInput != "" {
 			setStringInMap(channelNode, "image_input", ch.ImageInput)
 		}

@@ -1,27 +1,24 @@
 package multiagent
 
 import (
+	"context"
 	"cyberstrike-ai/internal/agentruntime"
 	"cyberstrike-ai/internal/config"
+	"cyberstrike-ai/internal/llm"
 	"cyberstrike-ai/internal/reasoning"
+	"fmt"
+	"net/url"
 	"strings"
 )
 
-func piModelConfig(oa config.OpenAIConfig, intent *reasoning.ClientIntent, conversationID string) agentruntime.Model {
+func piModelConfig(oa config.OpenAIConfig, intent *reasoning.ClientIntent, conversationID string) (agentruntime.Model, error) {
 	thinking := reasoning.ThinkingLevel(&oa, intent)
 	api := "openai-completions"
 	provider := strings.ToLower(strings.TrimSpace(oa.Provider))
-	if provider == "claude" || provider == "anthropic" {
+	if llm.IsClaudeProvider(provider) {
 		api = "anthropic-messages"
 	} else if oa.OpenAIToolsRequireResponses() {
 		api = "openai-responses"
-	}
-	base := strings.TrimRight(strings.TrimSpace(oa.BaseURL), "/")
-	if base == "" {
-		base = "https://api.openai.com/v1"
-		if api == "anthropic-messages" {
-			base = "https://api.anthropic.com"
-		}
 	}
 	headers := map[string]string{}
 	for key, value := range oa.Headers {
@@ -30,6 +27,46 @@ func piModelConfig(oa config.OpenAIConfig, intent *reasoning.ClientIntent, conve
 		}
 		headers[key] = strings.ReplaceAll(value, "%session_id%", conversationID)
 	}
+	apiKey := oa.APIKey
+	var base string
+	if llm.IsVertexProvider(provider) {
+		vertexCfg := oa
+		if strings.TrimSpace(vertexCfg.VertexProject) == "" && strings.TrimSpace(vertexCfg.BaseURL) == "" {
+			if p := llm.VertexProjectFromCredentials(context.Background(), vertexCfg.VertexCredentialsFile); p != "" {
+				vertexCfg.VertexProject = p
+			}
+		}
+		base = vertexCfg.EffectiveBaseURL("")
+		if strings.TrimSpace(base) == "" {
+			return agentruntime.Model{}, fmt.Errorf("vertex_project or base_url is required for Vertex AI")
+		}
+		token, err := llm.VertexAccessToken(context.Background(), vertexCfg.VertexCredentialsFile)
+		if err != nil {
+			return agentruntime.Model{}, err
+		}
+		if llm.IsVertexClaudeProvider(provider) {
+			if oa.Model != "" {
+				escapedModel := url.PathEscape(oa.Model)
+				if !strings.HasSuffix(base, "/"+escapedModel) {
+					base = strings.TrimRight(base, "/") + "/" + escapedModel
+				}
+			}
+			apiKey = "vertex-oauth"
+			if headers["Authorization"] == "" {
+				headers["Authorization"] = "Bearer " + token
+			}
+		} else {
+			apiKey = token
+		}
+	} else {
+		base = strings.TrimRight(strings.TrimSpace(oa.BaseURL), "/")
+		if base == "" {
+			base = "https://api.openai.com/v1"
+			if api == "anthropic-messages" {
+				base = "https://api.anthropic.com"
+			}
+		}
+	}
 	budget := oa.EffectiveMaxTotalTokens()
 	window := oa.EffectiveContextWindow()
 	if window <= 0 {
@@ -37,7 +74,17 @@ func piModelConfig(oa config.OpenAIConfig, intent *reasoning.ClientIntent, conve
 	}
 	extra := reasoning.ProviderExtraFields(&oa, intent)
 	if api == "openai-responses" {
-		extra = oa.Reasoning.ExtraRequestFields
+		if len(oa.Reasoning.ExtraRequestFields) > 0 {
+			extra = make(map[string]any, len(oa.Reasoning.ExtraRequestFields))
+			for k, v := range oa.Reasoning.ExtraRequestFields {
+				extra[k] = v
+			}
+		} else {
+			extra = nil
+		}
+	}
+	if llm.IsVertexOpenAIProvider(provider) {
+		extra = llm.ApplyVertexOpenAISafetySettings(extra)
 	}
 	compat := map[string]any{}
 	// Omission is opt-in: removing an explicit store:false globally could
@@ -66,5 +113,5 @@ func piModelConfig(oa config.OpenAIConfig, intent *reasoning.ClientIntent, conve
 		compat["requiresReasoningContentOnAssistantMessages"] = true
 		compat["maxTokensField"] = "max_tokens"
 	}
-	return agentruntime.Model{Provider: provider, API: api, ID: oa.Model, BaseURL: base, APIKey: oa.APIKey, Headers: headers, ContextWindow: window, InputBudget: budget, MaxTokens: oa.MaxCompletionTokensEffective(), ImageInput: oa.ImageInputCapability(), Thinking: thinking, ExtraFields: extra, Compat: compat, CompactToolJSON: oa.IsEconomyContextProfile()}
+	return agentruntime.Model{Provider: provider, API: api, ID: oa.Model, BaseURL: base, APIKey: apiKey, Headers: headers, ContextWindow: window, InputBudget: budget, MaxTokens: oa.MaxCompletionTokensEffective(), ImageInput: oa.ImageInputCapability(), Thinking: thinking, ExtraFields: extra, Compat: compat, CompactToolJSON: oa.IsEconomyContextProfile()}, nil
 }

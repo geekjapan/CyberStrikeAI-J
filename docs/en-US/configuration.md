@@ -61,6 +61,20 @@ ai:
       base_url: https://api.anthropic.com/v1
       api_key: sk-ant-...
       model: claude-sonnet-4-5
+    # vertex-gemini:
+    #   name: Vertex Gemini
+    #   provider: vertex_openai
+    #   vertex_project: my-gcp-project
+    #   vertex_location: global
+    #   # vertex_credentials_file: /path/to/service-account.json # omit for `gcloud auth application-default login`
+    #   model: google/gemini-2.5-pro
+    # vertex-claude:
+    #   name: Vertex Claude
+    #   provider: vertex_claude
+    #   vertex_project: my-gcp-project
+    #   vertex_location: us-east5
+    #   vertex_credentials_file: /path/to/service-account.json
+    #   model: claude-sonnet-4-5
 ```
 
 | Field | Meaning |
@@ -68,8 +82,11 @@ ai:
 | `ai.default_channel` | Default channel ID for new conversations and requests without an explicit channel. |
 | `ai.channels.<id>` | Channel config. IDs are normalized to lowercase letters, digits, and hyphens. |
 | `name` | Display name in the Web UI; falls back to the ID. |
-| `provider` | `openai_compatible` or `claude`. OpenAI-compatible channels map to runtime `openai`; Claude channels use Pi's native Anthropic Messages API component. |
-| `base_url/api_key/model` | Required. Base URL usually includes a version path such as `/v1`. |
+| `provider` | `openai_compatible`, `claude`, `vertex_openai` (alias `vertex` / `vertex_ai`), or `vertex_claude` (alias `vertex_anthropic`). OpenAI-compatible channels map to runtime `openai`; Claude channels use Pi's native Anthropic Messages API component. |
+| `base_url/api_key/model` | `model` is required (`vertex_openai` expects `<publisher>/<model>`, e.g. `google/gemini-2.5-pro`). `base_url` and `api_key` are required for non-Vertex providers and optional for Vertex AI. |
+| `vertex_project` | GCP project ID for Vertex AI (optional if `base_url` is set or embedded in credentials). |
+| `vertex_location` | GCP region for Vertex AI (defaults to `global`; e.g. `global`, `us-east5`). |
+| `vertex_credentials_file` | Optional path to a GCP `service-account.json` file or inline JSON string; omit to use Application Default Credentials (`gcloud auth application-default login`). |
 | `max_total_tokens` | Shared context budget for compression, attack-chain generation, multi-agent summaries, and similar paths. |
 | `max_completion_tokens` | Per-response output cap; default is used when empty. |
 | `context_window` | Runtime context window, or 0 when unknown. Channel saves can fill the detected value and retain a smaller configured window. |

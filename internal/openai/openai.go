@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"cyberstrike-ai/internal/config"
+	"cyberstrike-ai/internal/llm"
 
 	"go.uber.org/zap"
 )
@@ -81,6 +82,46 @@ func (c *Client) UpdateConfig(cfg *config.OpenAIConfig) {
 	c.config = cfg
 }
 
+func (c *Client) resolveEndpoint(ctx context.Context, defaultBaseURL string) (baseURL, token string, err error) {
+	if llm.IsVertexProvider(c.config.Provider) {
+		cfg := *c.config
+		if strings.TrimSpace(cfg.VertexProject) == "" && strings.TrimSpace(cfg.BaseURL) == "" {
+			if p := llm.VertexProjectFromCredentials(ctx, cfg.VertexCredentialsFile); p != "" {
+				cfg.VertexProject = p
+			}
+		}
+		baseURL = cfg.EffectiveBaseURL(defaultBaseURL)
+		if strings.TrimSpace(baseURL) == "" {
+			return "", "", fmt.Errorf("vertex_project or base_url is required for Vertex AI")
+		}
+		token, err = llm.VertexAccessToken(ctx, cfg.VertexCredentialsFile)
+		if err != nil {
+			return "", "", err
+		}
+		return baseURL, token, nil
+	}
+	if strings.TrimSpace(c.config.APIKey) == "" {
+		return "", "", fmt.Errorf("openai api key is empty")
+	}
+	return c.config.EffectiveBaseURL(defaultBaseURL), c.config.APIKey, nil
+}
+
+func (c *Client) marshalChatCompletionPayload(payload interface{}) ([]byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	if c.config == nil || !llm.IsVertexOpenAIProvider(c.config.Provider) {
+		return body, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+		return body, nil
+	}
+	m = llm.ApplyVertexOpenAISafetySettings(m)
+	return json.Marshal(m)
+}
+
 // ChatCompletion calls the /chat/completions endpoint.
 func (c *Client) ChatCompletion(ctx context.Context, payload interface{}, out interface{}) error {
 	if c == nil {
@@ -89,19 +130,15 @@ func (c *Client) ChatCompletion(ctx context.Context, payload interface{}, out in
 	if c.config == nil {
 		return fmt.Errorf("openai config is nil")
 	}
-	if strings.TrimSpace(c.config.APIKey) == "" {
-		return fmt.Errorf("openai api key is empty")
-	}
 	if c.isClaude() {
 		return c.claudeNativeChatCompletion(ctx, payload, out)
 	}
-
-	baseURL := strings.TrimSuffix(c.config.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = "https://api.openai.com/v1"
+	baseURL, token, err := c.resolveEndpoint(ctx, "https://api.openai.com/v1")
+	if err != nil {
+		return err
 	}
 
-	body, err := json.Marshal(payload)
+	body, err := c.marshalChatCompletionPayload(payload)
 	if err != nil {
 		return fmt.Errorf("marshal openai payload: %w", err)
 	}
@@ -114,7 +151,7 @@ func (c *Client) ChatCompletion(ctx context.Context, payload interface{}, out in
 		return fmt.Errorf("build openai request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+	req.Header.Set("Authorization", "Bearer "+token)
 	applyCustomHeaders(req, c.config)
 
 	requestStart := time.Now()
@@ -185,19 +222,15 @@ func (c *Client) ChatCompletionStream(ctx context.Context, payload interface{}, 
 	if c.config == nil {
 		return "", fmt.Errorf("openai config is nil")
 	}
-	if strings.TrimSpace(c.config.APIKey) == "" {
-		return "", fmt.Errorf("openai api key is empty")
-	}
 	if c.isClaude() {
 		return c.claudeNativeChatCompletionStream(ctx, payload, onDelta)
 	}
-
-	baseURL := strings.TrimSuffix(c.config.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = "https://api.openai.com/v1"
+	baseURL, token, err := c.resolveEndpoint(ctx, "https://api.openai.com/v1")
+	if err != nil {
+		return "", err
 	}
 
-	body, err := json.Marshal(payload)
+	body, err := c.marshalChatCompletionPayload(payload)
 	if err != nil {
 		return "", fmt.Errorf("marshal openai payload: %w", err)
 	}
@@ -207,7 +240,7 @@ func (c *Client) ChatCompletionStream(ctx context.Context, payload interface{}, 
 		return "", fmt.Errorf("build openai request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+	req.Header.Set("Authorization", "Bearer "+token)
 	applyCustomHeaders(req, c.config)
 
 	requestStart := time.Now()
@@ -336,19 +369,15 @@ func (c *Client) ChatCompletionStreamWithToolCalls(
 	if c.config == nil {
 		return "", nil, "", fmt.Errorf("openai config is nil")
 	}
-	if strings.TrimSpace(c.config.APIKey) == "" {
-		return "", nil, "", fmt.Errorf("openai api key is empty")
-	}
 	if c.isClaude() {
 		return "", nil, "", fmt.Errorf("native Claude tool-call streaming requires Agent AgenticModel")
 	}
-
-	baseURL := strings.TrimSuffix(c.config.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = "https://api.openai.com/v1"
+	baseURL, token, err := c.resolveEndpoint(ctx, "https://api.openai.com/v1")
+	if err != nil {
+		return "", nil, "", err
 	}
 
-	body, err := json.Marshal(payload)
+	body, err := c.marshalChatCompletionPayload(payload)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("marshal openai payload: %w", err)
 	}
@@ -358,7 +387,7 @@ func (c *Client) ChatCompletionStreamWithToolCalls(
 		return "", nil, "", fmt.Errorf("build openai request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+	req.Header.Set("Authorization", "Bearer "+token)
 	applyCustomHeaders(req, c.config)
 
 	requestStart := time.Now()
@@ -558,23 +587,19 @@ func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 	if c.config == nil {
 		return nil, fmt.Errorf("openai config is nil")
 	}
-	if strings.TrimSpace(c.config.APIKey) == "" {
-		return nil, fmt.Errorf("openai api key is empty")
-	}
 	if c.isClaude() {
 		return nil, fmt.Errorf("claude provider does not support models list API")
 	}
-
-	baseURL := strings.TrimSuffix(c.config.BaseURL, "/")
-	if baseURL == "" {
-		baseURL = "https://api.openai.com/v1"
+	baseURL, token, err := c.resolveEndpoint(ctx, "https://api.openai.com/v1")
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/models", nil)
 	if err != nil {
 		return nil, fmt.Errorf("build openai models request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.config.APIKey)
+	req.Header.Set("Authorization", "Bearer "+token)
 	applyCustomHeaders(req, c.config)
 
 	resp, err := customHeaderHTTPClient(c.httpClient, c.config).Do(req)
