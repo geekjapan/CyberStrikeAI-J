@@ -90,13 +90,17 @@ storage:
 
 # AI channel configuration (multiple OpenAI-compatible / Claude channels can be saved)
 # default_channel selects which channel new conversations and tasks without an explicit channel use.
-# Every channels.<id> requires: api_key, base_url, model.
+# Every channels.<id> requires: model (plus api_key/base_url for standard providers, or vertex_project for Vertex AI).
 # Supported API providers:
 #   - OpenAI: https://api.openai.com/v1
 #   - DeepSeek: https://api.deepseek.com/v1
 #   - Other APIs compatible with the OpenAI protocol
 # Common models: gpt-4, gpt-3.5-turbo, deepseek-chat, claude-3-opus, etc.
-# provider: allowed values openai_compatible (default) | claude (Pi-native Anthropic Messages API)
+# provider: allowed values openai_compatible (default) | claude (Pi-native Anthropic Messages API) | vertex_openai (or vertex) | vertex_claude
+#   For Vertex AI (vertex_openai / vertex_claude), api_key and base_url can be omitted:
+#   set vertex_project, vertex_location (default: global), and optionally vertex_credentials_file
+#   (path to service-account.json or inline JSON string; omit to use Application Default Credentials from `gcloud auth application-default login`).
+#   Note: vertex_openai expects <publisher>/<model> (e.g. google/gemini-2.5-pro); vertex_claude expects the Anthropic model ID (e.g. claude-sonnet-4-5).
 ai:
   default_channel: qwen-max
   channels:

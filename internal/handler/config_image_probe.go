@@ -31,6 +31,7 @@ func (h *ConfigHandler) testChannelImage(c *gin.Context, req TestOpenAIRequest, 
 	h.mu.RUnlock()
 	model.Provider, model.BaseURL, model.Model = req.Provider, req.BaseURL, strings.TrimSpace(req.Model)
 	model.APIKey, model.Headers, model.ContextProfile = req.APIKey, headers, req.ContextProfile
+	model.VertexProject, model.VertexLocation, model.VertexCredentialsFile = strings.TrimSpace(req.VertexProject), strings.TrimSpace(req.VertexLocation), strings.TrimSpace(req.VertexCredentialsFile)
 
 	var digits [6]byte
 	_, _ = rand.Read(digits[:])

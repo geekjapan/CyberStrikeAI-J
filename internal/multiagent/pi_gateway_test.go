@@ -27,7 +27,10 @@ func TestPiGatewayStoreCompatibility(t *testing.T) {
 		} {
 			t.Run(base+"/"+tc.name, func(t *testing.T) {
 				oa := config.OpenAIConfig{BaseURL: base, Provider: "openai_compatible", Model: "fixture", Reasoning: config.OpenAIReasoningConfig{ExtraRequestFields: tc.fields}}
-				model := piModelConfig(oa, nil, "")
+				model, err := piModelConfig(oa, nil, "")
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
 				value, exists := model.Compat["supportsStore"]
 				if tc.omit {
 					if !exists || value != false {
@@ -111,7 +114,10 @@ func TestPiStoreOmissionDoesNotChangeOtherAPIs(t *testing.T) {
 		{Provider: "openai", BaseURL: "https://api.openai.com/v1", Model: "gpt-6-astra"},
 	} {
 		oa.Reasoning.ExtraRequestFields = map[string]interface{}{"store": nil}
-		model := piModelConfig(oa, nil, "")
+		model, err := piModelConfig(oa, nil, "")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
 		if model.API == "openai-completions" {
 			t.Fatal("fixture did not select other API")
 		}

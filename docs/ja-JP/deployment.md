@@ -12,7 +12,7 @@
 - Python：一部の MCP サービスやツールスクリプトで Python 実行環境が必要です。
 - SQLite：デフォルトではファイル型データベースを使用するため、別途サービスは不要です。
 - セキュリティツール：`tools/` 内の YAML はツール定義にすぎません。`nmap`、`sqlmap`、`nuclei` などの実際のコマンドは、システムの PATH にインストールしておく必要があります。
-- モデルサービス：`ai.channels` のチャネルを少なくとも 1 つ設定してください。`provider: openai_compatible` は OpenAI 互換 API 向け、`provider: claude` は Pi ネイティブの Claude コンポーネントを使用します。
+- モデルサービス：`ai.channels` のチャネルを少なくとも 1 つ設定してください。`provider: openai_compatible` は OpenAI 互換 API 向け、`provider: claude` は Pi ネイティブの Claude コンポーネント、`vertex_openai` / `vertex_claude` は GCP Vertex AI を使用します。
 
 推奨ディレクトリ：
 

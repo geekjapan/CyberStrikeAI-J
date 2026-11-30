@@ -11,18 +11,21 @@ import (
 // AIChannelUpdate edits an existing channel without replacing the channel map.
 // An empty ID selects the legacy openai configuration when there are no channels.
 type AIChannelUpdate struct {
-	ChannelID           string  `json:"channel_id"`
-	MakeDefault         bool    `json:"make_default,omitempty"`
-	Name                *string `json:"name,omitempty"`
-	Provider            *string `json:"provider,omitempty"`
-	BaseURL             *string `json:"base_url,omitempty"`
-	APIKey              *string `json:"api_key,omitempty"`
-	Model               *string `json:"model,omitempty"`
-	ImageInput          *string `json:"image_input,omitempty"`
-	ContextProfile      *string `json:"context_profile,omitempty"`
-	ContextWindow       *int    `json:"context_window,omitempty"`
-	MaxTotalTokens      *int    `json:"max_total_tokens,omitempty"`
-	MaxCompletionTokens *int    `json:"max_completion_tokens,omitempty"`
+	ChannelID             string  `json:"channel_id"`
+	MakeDefault           bool    `json:"make_default,omitempty"`
+	Name                  *string `json:"name,omitempty"`
+	Provider              *string `json:"provider,omitempty"`
+	BaseURL               *string `json:"base_url,omitempty"`
+	APIKey                *string `json:"api_key,omitempty"`
+	Model                 *string `json:"model,omitempty"`
+	VertexProject         *string `json:"vertex_project,omitempty"`
+	VertexLocation        *string `json:"vertex_location,omitempty"`
+	VertexCredentialsFile *string `json:"vertex_credentials_file,omitempty"`
+	ImageInput            *string `json:"image_input,omitempty"`
+	ContextProfile        *string `json:"context_profile,omitempty"`
+	ContextWindow         *int    `json:"context_window,omitempty"`
+	MaxTotalTokens        *int    `json:"max_total_tokens,omitempty"`
+	MaxCompletionTokens   *int    `json:"max_completion_tokens,omitempty"`
 }
 
 func (u AIChannelUpdate) merge(cfg *config.Config) (*config.AIConfig, error) {
@@ -58,6 +61,9 @@ func (u AIChannelUpdate) merge(cfg *config.Config) (*config.AIConfig, error) {
 		{&ch.BaseURL, u.BaseURL},
 		{&ch.APIKey, u.APIKey},
 		{&ch.Model, u.Model},
+		{&ch.VertexProject, u.VertexProject},
+		{&ch.VertexLocation, u.VertexLocation},
+		{&ch.VertexCredentialsFile, u.VertexCredentialsFile},
 		{&ch.ContextProfile, u.ContextProfile},
 	} {
 		if field.value != nil {

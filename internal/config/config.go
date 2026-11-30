@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"cyberstrike-ai/internal/llm"
 	"cyberstrike-ai/internal/termout"
 	"cyberstrike-ai/internal/toolguard"
 
@@ -720,13 +721,16 @@ type MCPConfig struct {
 }
 
 type OpenAIConfig struct {
-	Provider            string `yaml:"provider,omitempty" json:"provider,omitempty"` // API provider: "openai" (default) or "claude"; claude uses the Agent's native Anthropic Messages API
-	APIKey              string `yaml:"api_key" json:"api_key"`
-	BaseURL             string `yaml:"base_url" json:"base_url"`
-	Model               string `yaml:"model" json:"model"`
-	ImageInput          string `yaml:"image_input,omitempty" json:"image_input,omitempty"`
-	MaxTotalTokens      int    `yaml:"max_total_tokens,omitempty" json:"max_total_tokens,omitempty"`
-	MaxCompletionTokens int    `yaml:"max_completion_tokens,omitempty" json:"max_completion_tokens,omitempty"`
+	Provider              string `yaml:"provider,omitempty" json:"provider,omitempty"` // API provider: "openai" (default), "claude", "vertex_openai" (or "vertex"), "vertex_claude"
+	APIKey                string `yaml:"api_key" json:"api_key"`
+	BaseURL               string `yaml:"base_url" json:"base_url"`
+	Model                 string `yaml:"model" json:"model"`
+	VertexProject         string `yaml:"vertex_project,omitempty" json:"vertex_project,omitempty"`
+	VertexLocation        string `yaml:"vertex_location,omitempty" json:"vertex_location,omitempty"`
+	VertexCredentialsFile string `yaml:"vertex_credentials_file,omitempty" json:"vertex_credentials_file,omitempty"`
+	ImageInput            string `yaml:"image_input,omitempty" json:"image_input,omitempty"`
+	MaxTotalTokens        int    `yaml:"max_total_tokens,omitempty" json:"max_total_tokens,omitempty"`
+	MaxCompletionTokens   int    `yaml:"max_completion_tokens,omitempty" json:"max_completion_tokens,omitempty"`
 	// Headers appends or overrides HTTP request headers sent to the model gateway; values support ${ENV_VAR} expansion.
 	// Used for compatibility with third-party OpenAI-compatible providers that require private auth headers, version headers, or organization headers.
 	Headers map[string]string `yaml:"headers,omitempty" json:"headers,omitempty"`
@@ -739,6 +743,43 @@ type OpenAIConfig struct {
 	Reasoning OpenAIReasoningConfig `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
 }
 
+// VertexBaseURL builds the Vertex AI endpoint base URL from VertexProject and VertexLocation.
+// Returns "" if VertexProject is empty or Provider is not a Vertex provider.
+func (c OpenAIConfig) VertexBaseURL() string {
+	if !llm.IsVertexProvider(c.Provider) {
+		return ""
+	}
+	project := strings.TrimSpace(c.VertexProject)
+	if project == "" {
+		return ""
+	}
+	location := strings.TrimSpace(c.VertexLocation)
+	if location == "" {
+		location = "global"
+	}
+	host := "aiplatform.googleapis.com"
+	if !strings.EqualFold(location, "global") {
+		host = location + "-aiplatform.googleapis.com"
+	}
+	if llm.IsVertexClaudeProvider(c.Provider) {
+		return fmt.Sprintf("https://%s/v1/projects/%s/locations/%s/publishers/anthropic/models",
+			host, url.PathEscape(project), url.PathEscape(location))
+	}
+	return fmt.Sprintf("https://%s/v1/projects/%s/locations/%s/endpoints/openapi",
+		host, url.PathEscape(project), url.PathEscape(location))
+}
+
+// EffectiveBaseURL returns BaseURL if set, otherwise the Vertex AI URL (for Vertex providers) or defaultURL.
+func (c OpenAIConfig) EffectiveBaseURL(defaultURL string) string {
+	if base := strings.TrimRight(strings.TrimSpace(c.BaseURL), "/"); base != "" {
+		return base
+	}
+	if vertex := c.VertexBaseURL(); vertex != "" {
+		return vertex
+	}
+	return strings.TrimRight(strings.TrimSpace(defaultURL), "/")
+}
+
 // AIConfig stores first-class model channels. Runtime callers resolve a channel
 // into OpenAIConfig at the edge instead of moving API credentials through chat requests.
 type AIConfig struct {
@@ -747,18 +788,21 @@ type AIConfig struct {
 }
 
 type AIChannelConfig struct {
-	Name                string                `yaml:"name,omitempty" json:"name,omitempty"`
-	Provider            string                `yaml:"provider,omitempty" json:"provider,omitempty"`
-	APIKey              string                `yaml:"api_key" json:"api_key"`
-	BaseURL             string                `yaml:"base_url" json:"base_url"`
-	Model               string                `yaml:"model" json:"model"`
-	ImageInput          string                `yaml:"image_input,omitempty" json:"image_input,omitempty"`
-	MaxTotalTokens      int                   `yaml:"max_total_tokens,omitempty" json:"max_total_tokens,omitempty"`
-	MaxCompletionTokens int                   `yaml:"max_completion_tokens,omitempty" json:"max_completion_tokens,omitempty"`
-	Headers             map[string]string     `yaml:"headers,omitempty" json:"headers,omitempty"`
-	ContextWindow       int                   `yaml:"context_window,omitempty" json:"context_window,omitempty"`
-	ContextProfile      string                `yaml:"context_profile,omitempty" json:"context_profile,omitempty"`
-	Reasoning           OpenAIReasoningConfig `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
+	Name                  string                `yaml:"name,omitempty" json:"name,omitempty"`
+	Provider              string                `yaml:"provider,omitempty" json:"provider,omitempty"`
+	APIKey                string                `yaml:"api_key" json:"api_key"`
+	BaseURL               string                `yaml:"base_url" json:"base_url"`
+	Model                 string                `yaml:"model" json:"model"`
+	VertexProject         string                `yaml:"vertex_project,omitempty" json:"vertex_project,omitempty"`
+	VertexLocation        string                `yaml:"vertex_location,omitempty" json:"vertex_location,omitempty"`
+	VertexCredentialsFile string                `yaml:"vertex_credentials_file,omitempty" json:"vertex_credentials_file,omitempty"`
+	ImageInput            string                `yaml:"image_input,omitempty" json:"image_input,omitempty"`
+	MaxTotalTokens        int                   `yaml:"max_total_tokens,omitempty" json:"max_total_tokens,omitempty"`
+	MaxCompletionTokens   int                   `yaml:"max_completion_tokens,omitempty" json:"max_completion_tokens,omitempty"`
+	Headers               map[string]string     `yaml:"headers,omitempty" json:"headers,omitempty"`
+	ContextWindow         int                   `yaml:"context_window,omitempty" json:"context_window,omitempty"`
+	ContextProfile        string                `yaml:"context_profile,omitempty" json:"context_profile,omitempty"`
+	Reasoning             OpenAIReasoningConfig `yaml:"reasoning,omitempty" json:"reasoning,omitempty"`
 }
 
 func (c AIChannelConfig) ToOpenAIConfig() OpenAIConfig {
@@ -767,17 +811,20 @@ func (c AIChannelConfig) ToOpenAIConfig() OpenAIConfig {
 		provider = "openai"
 	}
 	return OpenAIConfig{
-		Provider:            provider,
-		APIKey:              c.APIKey,
-		BaseURL:             c.BaseURL,
-		Model:               c.Model,
-		ImageInput:          c.ImageInput,
-		MaxTotalTokens:      c.MaxTotalTokens,
-		MaxCompletionTokens: c.MaxCompletionTokens,
-		Headers:             ExpandHeaderMap(c.Headers),
-		ContextWindow:       c.ContextWindow,
-		ContextProfile:      NormalizeContextProfile(c.ContextProfile),
-		Reasoning:           c.Reasoning,
+		Provider:              provider,
+		APIKey:                c.APIKey,
+		BaseURL:               c.BaseURL,
+		Model:                 c.Model,
+		VertexProject:         strings.TrimSpace(expandEnvVar(c.VertexProject)),
+		VertexLocation:        strings.TrimSpace(expandEnvVar(c.VertexLocation)),
+		VertexCredentialsFile: strings.TrimSpace(expandEnvVar(c.VertexCredentialsFile)),
+		ImageInput:            c.ImageInput,
+		MaxTotalTokens:        c.MaxTotalTokens,
+		MaxCompletionTokens:   c.MaxCompletionTokens,
+		Headers:               ExpandHeaderMap(c.Headers),
+		ContextWindow:         c.ContextWindow,
+		ContextProfile:        NormalizeContextProfile(c.ContextProfile),
+		Reasoning:             c.Reasoning,
 	}
 }
 
@@ -786,18 +833,21 @@ func AIChannelFromOpenAI(id, name string, oa OpenAIConfig) AIChannelConfig {
 		name = id
 	}
 	return AIChannelConfig{
-		Name:                name,
-		Provider:            oa.Provider,
-		APIKey:              oa.APIKey,
-		BaseURL:             oa.BaseURL,
-		Model:               oa.Model,
-		ImageInput:          oa.ImageInput,
-		MaxTotalTokens:      oa.MaxTotalTokens,
-		MaxCompletionTokens: oa.MaxCompletionTokens,
-		Headers:             ExpandHeaderMap(oa.Headers),
-		ContextWindow:       oa.ContextWindow,
-		ContextProfile:      oa.ContextProfile,
-		Reasoning:           oa.Reasoning,
+		Name:                  name,
+		Provider:              oa.Provider,
+		APIKey:                oa.APIKey,
+		BaseURL:               oa.BaseURL,
+		Model:                 oa.Model,
+		VertexProject:         oa.VertexProject,
+		VertexLocation:        oa.VertexLocation,
+		VertexCredentialsFile: oa.VertexCredentialsFile,
+		ImageInput:            oa.ImageInput,
+		MaxTotalTokens:        oa.MaxTotalTokens,
+		MaxCompletionTokens:   oa.MaxCompletionTokens,
+		Headers:               ExpandHeaderMap(oa.Headers),
+		ContextWindow:         oa.ContextWindow,
+		ContextProfile:        oa.ContextProfile,
+		Reasoning:             oa.Reasoning,
 	}
 }
 

@@ -60,6 +60,20 @@ ai:
       base_url: https://api.anthropic.com/v1
       api_key: sk-ant-...
       model: claude-sonnet-4-5
+    # vertex-gemini:
+    #   name: Vertex Gemini
+    #   provider: vertex_openai
+    #   vertex_project: my-gcp-project
+    #   vertex_location: global
+    #   # vertex_credentials_file: /path/to/service-account.json # 省略時は `gcloud auth application-default login` の ADC を使用
+    #   model: google/gemini-2.5-pro
+    # vertex-claude:
+    #   name: Vertex Claude
+    #   provider: vertex_claude
+    #   vertex_project: my-gcp-project
+    #   vertex_location: us-east5
+    #   vertex_credentials_file: /path/to/service-account.json
+    #   model: claude-sonnet-4-5
 ```
 
 `ai` はモデル設定の推奨エントリーポイントです。システム設定ページでの対応パスは **システム設定 → 基本設定 → AI チャネル設定** で、保存すると `ai.default_channel` と `ai.channels` に書き込まれます。旧版の `openai` フィールドは互換用のランタイムフィールドとして残されています。設定の読み込み時に少なくとも 1 つのデフォルトチャネルが確保され、`ai.default_channel` を解決した設定がランタイムの `openai` に同期されます。
@@ -71,8 +85,11 @@ ai:
 | `ai.default_channel` | デフォルトチャネル ID。新しい会話、ボット、バッチタスク、およびチャネルを明示的に選択していないリクエストで使用されます。 |
 | `ai.channels.<id>` | チャネル設定。ID は小文字、数字、ハイフンに正規化されます。例：`Qwen_Max` は `qwen-max` になります。 |
 | `name` | Web UI での表示名。空の場合はチャネル ID を使用します。 |
-| `provider` | `openai_compatible` または `claude`。`openai_compatible` はランタイムで `openai` にマッピングされ、`claude` は Pi ネイティブの Anthropic Messages API を使用します。 |
-| `base_url/api_key/model` | 必須。Base URL には通常、OpenAI/互換ゲートウェイの `/v1` のようなバージョンパスを含める必要があります。 |
+| `provider` | `openai_compatible`、`claude`、`vertex_openai`（別名 `vertex` / `vertex_ai`）、または `vertex_claude`（別名 `vertex_anthropic`）。`openai_compatible` はランタイムで `openai` にマッピングされ、`claude` は Pi ネイティブの Anthropic Messages API を使用します。 |
+| `base_url/api_key/model` | `model` は必須（`vertex_openai` では `google/gemini-2.5-pro` のように `<publisher>/<model>` 形式を指定）。`base_url` と `api_key` は通常プロバイダーでは必須ですが、Vertex AI では省略可能です。 |
+| `vertex_project` | Vertex AI 用の GCP プロジェクト ID（`base_url` 指定時や認証情報に含まれる場合は省略可）。 |
+| `vertex_location` | Vertex AI の GCP ロケーション（デフォルトは `global`、例：`global`、`us-east5`）。 |
+| `vertex_credentials_file` | GCP `service-account.json` ファイルへのパスまたは JSON 文字列（省略時は `gcloud auth application-default login` の Application Default Credentials を使用）。 |
 | `max_total_tokens` | コンテキスト圧縮、攻撃チェーン構築、マルチエージェントの要約などで共有される総予算。 |
 | `max_completion_tokens` | 1 回のモデル出力の上限。未指定の場合はデフォルト値を使用します。 |
 | `context_window` | ランタイムのコンテキストウィンドウ。0 は不明を表します。チャネル保存時にサービスが報告するウィンドウを自動入力でき、入力済みのより小さいウィンドウが優先されます。 |

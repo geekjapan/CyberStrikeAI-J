@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
+
+	"cyberstrike-ai/internal/llm"
 )
 
 type claudeNativePayload struct {
@@ -27,7 +30,7 @@ type claudeNativeMessage struct {
 }
 
 func (c *Client) isClaude() bool {
-	return c != nil && c.config != nil && (strings.EqualFold(c.config.Provider, "claude") || strings.EqualFold(c.config.Provider, "anthropic"))
+	return c != nil && c.config != nil && llm.IsClaudeProvider(c.config.Provider)
 }
 func (c *Client) parseClaudeNativePayload(payload any) (*claudeNativePayload, error) {
 	raw, err := json.Marshal(payload)
@@ -138,6 +141,43 @@ func (c *Client) claudeRequest(ctx context.Context, payload any, stream bool) (*
 	}
 	if p.OutputConfig != nil {
 		body["output_config"] = p.OutputConfig
+	}
+	if llm.IsVertexClaudeProvider(c.config.Provider) {
+		delete(body, "model")
+		body["anthropic_version"] = "vertex-2023-10-16"
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		base, token, err := c.resolveEndpoint(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		action := "rawPredict"
+		if stream {
+			action = "streamRawPredict"
+		}
+		endpoint := strings.TrimRight(base, "/") + "/" + url.PathEscape(p.Model) + ":" + action
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		applyCustomHeaders(req, c.config)
+		res, err := customHeaderHTTPClient(c.httpClient, c.config).Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			defer res.Body.Close()
+			b, _ := io.ReadAll(io.LimitReader(res.Body, 16384))
+			return nil, &APIError{StatusCode: res.StatusCode, Body: string(b)}
+		}
+		return res, nil
+	}
+	if strings.TrimSpace(c.config.APIKey) == "" {
+		return nil, fmt.Errorf("openai api key is empty")
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
